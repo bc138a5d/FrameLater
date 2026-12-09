@@ -1,8 +1,8 @@
-# Saved Screenshots Bot
+# A personal collection of finds and screenshots
 
 **English** · [Русский](README.md)
 
-Screenshots are easy to take and easy to forget. Send one to the bot and add a caption if there's something specific you want to remember. The bot replies with a link to a Notion card.
+Found something interesting? Take a screenshot and send it to the Telegram bot. FrameLater reads the image, takes your caption into account, and saves the find in the right Notion category so you can easily come back to it.
 
 ~~~text
 Telegram    →  DeepSeek    →  Notion
@@ -16,7 +16,14 @@ DeepSeek reads what it can see and uses your caption for context. If you send a 
 
 The bot picks a category or creates one if nothing fits. If the screenshot needs more context, the card goes into Needs review. The bot handles the image in memory and sends it to DeepSeek for analysis. Notion keeps the text.
 
-The bot accepts private messages from one account, identified by its numeric Telegram user ID. Each screenshot in an album gets its own card. The bot checks the Telegram message ID before saving a message it has already received.
+The bot accepts private messages from one account, identified by its numeric Telegram user ID. By default, each screenshot gets its own card.
+
+## In Telegram
+
+* **One find across several screenshots.** Send them as an album. Write `в одну карточку` on the first line of a caption and add any context on the next line. Combined albums have a 20 MiB limit.
+* **Edit a card.** Tap **Категория** (Category) or **Уточнить суть** (Edit summary) below the bot's reply and answer its question. Editing the summary replaces the text in **Что сохранить** and preserves your original caption. **Просмотрено** (Viewed) updates the status in Notion.
+* **Search by meaning.** Try `/search music for a workout`. The bot reads the current cards from Notion and sends their text to DeepSeek in batches of 16. Tap any of the top five matches to open it. Larger collections take more time and API usage per search.
+* **Check the queue.** Use `/status` to see pending items and retries. The bot retries temporary failures after a delay. A SQLite queue keeps message metadata, captions, and Telegram file IDs across restarts. Images are processed in memory.
 
 ## Prerequisites
 
@@ -28,7 +35,7 @@ You need Python 3.10+ and outbound HTTPS access to Telegram, DeepSeek, and Notio
 
 ## Notion database
 
-Create an empty database with the exact property names below. You can give the database itself any name. The v1 schema uses the Russian property and status names shown here.
+Create an empty database with the exact property names below. You can give the database itself any name. The schema uses the Russian property and status names shown here.
 
 | Property name | Notion type | What it stores |
 | --- | --- | --- |
@@ -66,7 +73,7 @@ nano .env
 
 You can find your Telegram ID in the `personal_information.user_id` field of a Telegram Desktop JSON export. [Telegram documentation](https://core.telegram.org/import-export)
 
-Check the Telegram token and Notion schema, then run the bot.
+For a manual run, check access to Telegram, your Notion database, and your DeepSeek model.
 
 ~~~bash
 python3 bot.py --check
@@ -75,18 +82,18 @@ python3 bot.py
 
 Send a screenshot in the bot’s private chat. The bot accepts photos and JPEG, PNG, or WebP images sent as files, up to 10 MiB. The first screenshot also tests DeepSeek access and writes to Notion.
 
-## Running on a VPS with systemd
+## Install on a VPS
 
-Place the repository at `/opt/saved-screenshots-bot` and configure the `.env` file there. Run these commands from the repository directory.
+Fill in `.env` and run these commands from the repository root on Linux with systemd:
 
 ~~~bash
-sudo install -m 644 deploy/saved-screenshots-bot.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now saved-screenshots-bot
-sudo journalctl -u saved-screenshots-bot -n 30 --no-pager
+sudo ./deploy/install.sh
+sudo systemctl status saved-screenshots-bot --no-pager
 ~~~
 
-The service runs as a dynamically allocated unprivileged user. Run one service instance per Telegram bot.
+On the first install, the script copies your settings to `/etc/framelater/bot.env`. Edit that file for later changes. To upgrade, run the installer from the new checkout. It checks the configuration, switches the service to the new build, and waits for a successful Telegram update poll. If startup fails, it restores the previous service.
+
+The service runs as an unprivileged user. Its queue lives in `/var/lib/saved-screenshots-bot`. Manual runs use `state/` next to the code. Run one instance per bot token.
 
 ## Tests and license
 

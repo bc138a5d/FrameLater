@@ -4,11 +4,14 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+TimeoutStartSec=120
 DynamicUser=yes
-WorkingDirectory=/opt/saved-screenshots-bot
-EnvironmentFile=/opt/saved-screenshots-bot/.env
-ExecStart=/usr/bin/python3 -B /opt/saved-screenshots-bot/bot.py
+StateDirectory=saved-screenshots-bot
+StateDirectoryMode=0700
+WorkingDirectory=/opt/framelater/current
+EnvironmentFile=/etc/framelater/bot.env
+ExecStart=/usr/bin/python3 -B /opt/framelater/current/bot.py
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
