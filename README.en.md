@@ -20,6 +20,8 @@ The bot accepts private messages from one account, identified by its numeric Tel
 
 ## In Telegram
 
+Send /start once to open the persistent keyboard for search, queue status, and help. [Changelog](CHANGELOG.md).
+
 * **One find across several screenshots.** Send them as an album. Write `в одну карточку` on the first line of a caption and add any context on the next line. Combined albums have a 20 MiB limit.
 * **Edit a card.** Tap **Категория** (Category) or **Уточнить суть** (Edit summary) below the bot's reply and answer its question. Editing the summary replaces the text in **Что сохранить** and preserves your original caption. **Просмотрено** (Viewed) updates the status in Notion.
 * **Search by meaning.** Try `/search music for a workout`. The bot reads the current cards from Notion and sends their text to DeepSeek in batches of 16. Tap any of the top five matches to open it. Larger collections take more time and API usage per search.

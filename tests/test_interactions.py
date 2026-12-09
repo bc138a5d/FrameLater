@@ -79,7 +79,7 @@ class InteractionTests(unittest.TestCase):
         self.model.rank.side_effect = [[70] * 16, [99]]
         self.bot.handle(message("/search что послушать"), self.queue)
         rows = self.telegram.send.call_args.args[2]["inline_keyboard"]
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(len(rows), 6)
         self.assertEqual(cards.parse_action(rows[0][0]["callback_data"]), ("open", str(UUID(int=17))))
         self.bot.handle(callback("open"), self.queue)
         self.assertIn("inline_keyboard", self.telegram.send.call_args.args[2])
@@ -108,3 +108,23 @@ class InteractionTests(unittest.TestCase):
         with patch("bot.request", return_value={"data": []}):
             with self.assertRaisesRegex(ValueError, "DEEPSEEK_MODEL"):
                 model.check_model()
+
+    def test_menu_search_and_queue_refresh(self):
+        self.bot.handle(message("/start"), self.queue)
+        self.assertTrue(self.telegram.send.call_args.args[2]["is_persistent"])
+        self.bot.handle(message(bot.FIND), self.queue)
+        reply = message("терминал")
+        reply["message"]["reply_to_message"] = {"message_id": 33}
+        self.notion.pages.return_value = [{"id": PAGE}]
+        self.model.rank.return_value = [99]
+        self.bot.handle(reply, self.queue)
+        self.assertEqual(self.telegram.send.call_args.args[2]["inline_keyboard"][-1][0]["callback_data"],
+                         "search:again")
+        self.bot.handle(message(bot.QUEUE), self.queue)
+        self.assertEqual(self.telegram.send.call_args.args[2], bot.REFRESH)
+        update = callback("open")
+        update["callback_query"]["data"] = "queue:refresh"
+        update["callback_query"]["message"].update({"message_id": 44, "text": "Old count"})
+        self.bot.handle(update, self.queue)
+        self.assertEqual(self.telegram.call.call_args.args[0], "editMessageText")
+        self.assertEqual(self.telegram.call.call_args.args[1]["message_id"], 44)

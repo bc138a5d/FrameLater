@@ -23,6 +23,16 @@ import card_actions as cards
 ROOT = Path(__file__).resolve().parent
 LIMIT = 10 * 1024 * 1024
 NOTION_VERSION = "2025-09-03"
+FIND = "🔎 Найти находку"
+QUEUE = "🕒 Очередь"
+HELP = "❔ Как пользоваться"
+MENU = {"keyboard": [[{"text": FIND}, {"text": QUEUE}], [{"text": HELP}]],
+        "resize_keyboard": True, "is_persistent": True}
+REFRESH = {"inline_keyboard": [[{"text": "↻ Обновить", "callback_data": "queue:refresh"}]]}
+GUIDE = ("Пришли скриншот и добавь подпись, если хочешь уточнить, что сохранить.\n"
+         "Из каждого кадра альбома получится отдельная карточка. Для общей карточки "
+         "напиши «в одну карточку» первой строкой подписи.\n"
+         "Под карточкой можно изменить категорию, уточнить суть и отметить просмотр.")
 READY = "К просмотру"
 REVIEW = "Разобрать"
 DONE = "Просмотрено"
@@ -387,14 +397,38 @@ class Bot:
             logging.warning("Не удалось отправить ответ: %s", error)
 
     def send_card(self, page, text):
-        self.telegram.send(self.owner_id, text + "\n" + page.get("url", ""),
-                           cards.keyboard(page["id"]) if page.get("id") else None)
+        markup = cards.keyboard(page["id"]) if page.get("id") else None
+        url = page.get("url", "")
+        if markup and url.startswith("https://"):
+            markup["inline_keyboard"].insert(0, [{"text": "↗ Открыть в Notion", "url": url}])
+        self.telegram.send(self.owner_id, text if markup else "\n".join(filter(None, (text, url))), markup)
+
+    def queue_status(self, queue, message_id=None, previous=None):
+        waiting, retries, failed = queue.counts()
+        text = (f"Очередь\n\nЖдут обработки: {waiting}\n"
+                f"Ждут повторной попытки: {retries}\nОшибок за сутки: {failed}")
+        if message_id is None:
+            self.telegram.send(self.owner_id, text, REFRESH)
+        elif previous != text:
+            self.telegram.call("editMessageText", {"chat_id": self.owner_id, "message_id": message_id,
+                                                        "text": text, "reply_markup": REFRESH})
+
+    def ask_search(self, queue):
+        sent = self.telegram.send(self.owner_id, "Что ищем? Напиши как помнишь.", {"force_reply": True})
+        queue.remember_prompt(self.owner_id, sent["message_id"], "search", "")
 
     def callback(self, query, queue):
         try:
             self.telegram.call("answerCallbackQuery", {"callback_query_id": query["id"]})
         except ServiceError as error:
             logging.info("Подтверждение кнопки: %s", error)
+        if query["data"] == "queue:refresh":
+            message = query["message"]
+            self.queue_status(queue, message["message_id"], message.get("text"))
+            return
+        if query["data"] == "search:again":
+            self.ask_search(queue)
+            return
         action = cards.parse_action(query["data"])
         if not action:
             return
@@ -423,6 +457,12 @@ class Bot:
             return
         text = message.get("text", "").strip()
         action, page_id = prompt
+        if action == "search":
+            if not text:
+                raise ContentError("Ответь на вопрос текстом.")
+            self.search(text)
+            queue.finish_prompt(self.owner_id, prompt_id)
+            return
         self.notion.card(page_id)
         if action == "category":
             if not text or len(text) > 80 or "," in text or "\n" in text:
@@ -445,10 +485,12 @@ class Bot:
             raise ContentError("Сократи запрос до 500 символов.")
         hits = cards.semantic_search(query, self.notion.pages(), self.deepseek.rank)
         if not hits:
-            self.reply("Подходящих находок пока нет. Попробуй другую формулировку.")
+            self.telegram.send(self.owner_id, "Подходящих находок пока нет. Попробуй другую формулировку.",
+                               {"inline_keyboard": [[{"text": "🔎 Искать заново", "callback_data": "search:again"}]]})
             return
         buttons = [[{"text": (cards.field(page, "Название") or "Без названия")[:80],
                      "callback_data": cards.key("open", page["id"])}] for page in hits]
+        buttons.append([{"text": "🔎 Искать заново", "callback_data": "search:again"}])
         self.telegram.send(self.owner_id, "Нашёл по запросу «" + query + "». Выбери карточку:",
                            {"inline_keyboard": buttons})
 
@@ -468,11 +510,21 @@ class Bot:
             if command and command[0].split("@")[0] == "/search":
                 self.search(command[1] if len(command) > 1 else "")
                 return
+            label = message.get("text", "").strip()
+            if queue is not None and label == FIND:
+                self.ask_search(queue)
+                return
+            if queue is not None and label == QUEUE:
+                self.queue_status(queue)
+                return
+            if label == HELP or (command and command[0].split("@")[0] in {"/start", "/help"}):
+                self.telegram.send(self.owner_id, GUIDE, MENU)
+                return
             prompt_id = message.get("reply_to_message", {}).get("message_id")
             if prompt_id and queue is not None:
                 self.edit_reply(queue, message, prompt_id)
                 return
-            self.reply("Пришли скриншот в личный чат. Подпись можно добавить к картинке. /search ищет находки, /status показывает очередь.")
+            self.telegram.send(self.owner_id, GUIDE, MENU)
             return
         key = f"{self.owner_id}:{message['message_id']}"
         if album:
@@ -512,7 +564,10 @@ class Bot:
             category = select_category(record, self.notion.categories())
         page = self.notion.save(record, category, comment, key)
         status = REVIEW if record.needs_review or not category else READY
-        self.send_card(page, f"Сохранено · {record.title}\n{status}")
+        category_name = (category or {}).get("name") or next(
+            (item["name"] for item in categories if item["id"] == (category or {}).get("id")), "")
+        line = " · ".join(filter(None, (category_name, status)))
+        self.send_card(page, f"Сохранено · {record.title}\n{line}\n\n{record.summary}")
 
 
     def accepts(self, update):
@@ -522,17 +577,14 @@ class Bot:
     @staticmethod
     def is_status(update):
         text = update.get("message", {}).get("text", "").strip()
+        if text == QUEUE or update.get("callback_query", {}).get("data") == "queue:refresh":
+            return True
         return text.split(maxsplit=1)[0].split("@", 1)[0] == "/status" if text else False
 
     def process(self, queue, job):
         try:
-            if self.is_status(job.update):
-                waiting, retries, failed = queue.counts()
-                self.reply(
-                    f"В очереди — {waiting}\n"
-                    f"Ждут повтора — {retries}\n"
-                    f"Не удалось сохранить за сутки — {failed}"
-                )
+            if self.is_status(job.update) and job.update.get("message", {}).get("text", "").strip() != QUEUE and "callback_query" not in job.update:
+                self.queue_status(queue)
             else:
                 self.handle(job.update, queue)
         except ContentError as error:
