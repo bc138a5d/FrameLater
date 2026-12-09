@@ -1,0 +1,18 @@
+[Unit]
+Description=Private Telegram screenshot inbox
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/saved-screenshots-bot
+EnvironmentFile=/opt/saved-screenshots-bot/.env
+ExecStart=/usr/bin/python3 -B /opt/saved-screenshots-bot/bot.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
