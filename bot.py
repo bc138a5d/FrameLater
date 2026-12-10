@@ -64,6 +64,7 @@ class ServiceError(Exception):
     """A safe-to-log upstream failure."""
 
     def __init__(self, service, status=None, retry_after=None):
+        self.service = service
         self.status = status
         try:
             self.retry_after = max(0, int(retry_after or 0))
@@ -74,6 +75,25 @@ class ServiceError(Exception):
     @property
     def transient(self):
         return self.status is None or self.status in {408, 429} or self.status >= 500
+
+
+    def user_message(self):
+        messages = {
+            ("DeepSeek", 402): "Закончился баланс DeepSeek API. Пополни баланс и отправь скриншот заново.",
+            ("DeepSeek", 401): "DeepSeek отклонил API-ключ. Проверь настройки бота.",
+            ("DeepSeek", 400): "DeepSeek отклонил формат запроса.",
+            ("DeepSeek", 413): "Изображения слишком большие для DeepSeek. Отправь их отдельно или уменьши размер.",
+            ("DeepSeek", 422): "DeepSeek не принял параметры запроса. Проверь настройки модели.",
+            ("Notion", 401): "Notion отклонил токен интеграции. Проверь настройки бота.",
+            ("Notion", 403): "У интеграции Notion недостаточно прав для этого действия.",
+            ("Notion", 404): "Notion не нашёл карточку или базу. Проверь доступ интеграции.",
+            ("Notion", 400): "Notion отклонил данные карточки. Проверь поля базы.",
+            ("Telegram", 400): "Telegram отклонил запрос. Попробуй отправить скриншот заново.",
+            ("Telegram", 404): "Telegram не нашёл файл. Отправь скриншот заново.",
+            ("Telegram", 413): "Файл слишком большой для Telegram. Уменьши его и отправь снова.",
+        }
+        return messages.get((self.service, self.status),
+                            f"{self.service} отклонил запрос (HTTP {self.status}).")
 
 
 class ContentError(ValueError):
@@ -598,7 +618,7 @@ class Bot:
             else:
                 queue.fail(job)
                 logging.warning("Не удалось обработать сообщение: %s", error)
-                self.reply("Сохранить не удалось. Проверь настройки бота и повтори отправку.")
+                self.reply(error.user_message())
         else:
             queue.complete(job)
 

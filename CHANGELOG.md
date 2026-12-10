@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Понятные сообщения об ошибках DeepSeek, Notion и Telegram, включая исчерпанный баланс DeepSeek API.
+- Clear error messages for DeepSeek, Notion, and Telegram, including insufficient DeepSeek API balance.
+
 ## Unreleased · v2
 
 ### Русский

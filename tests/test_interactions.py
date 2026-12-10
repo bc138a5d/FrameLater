@@ -128,3 +128,24 @@ class InteractionTests(unittest.TestCase):
         self.bot.handle(update, self.queue)
         self.assertEqual(self.telegram.call.call_args.args[0], "editMessageText")
         self.assertEqual(self.telegram.call.call_args.args[1]["message_id"], 44)
+
+    def test_upstream_errors_are_explained(self):
+        job = Mock(update=message("example"), attempts=0)
+        for service, status, expected in [
+            ("DeepSeek", 402, "Закончился баланс DeepSeek API"),
+            ("Notion", 403, "недостаточно прав"),
+            ("Telegram", 404, "не нашёл файл"),
+        ]:
+            queue = Mock()
+            with patch.object(self.bot, "handle", side_effect=bot.ServiceError(service, status)):
+                self.bot.process(queue, job)
+            queue.fail.assert_called_once_with(job)
+            queue.retry.assert_not_called()
+            reply = self.telegram.send.call_args.args[1]
+            self.assertIn(expected, reply)
+            self.assertNotIn("https://", reply)
+        queue = Mock()
+        with patch.object(self.bot, "handle", side_effect=bot.ServiceError("DeepSeek", 429)):
+            self.bot.process(queue, job)
+        queue.retry.assert_called_once_with(job, 15)
+        queue.fail.assert_not_called()
